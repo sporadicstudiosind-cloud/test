@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iridium in the browser</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0f1115; --fg:#e7e9ee; --mut:#8b93a3; --acc:#7aa2ff; --card:#181b22; --line:#262a33; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --fg:#14171c; --mut:#5d6573; --acc:#2f5bd8; --card:#fff; --line:#e1e4ea; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; height:100vh; }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  #status { color:var(--mut); font-size:13px; flex:1; min-width:200px; }
+  #bar { height:3px; background:var(--acc); width:0; transition:width .2s; }
+  #log { flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; gap:10px; max-width:820px; width:100%; margin:0 auto; }
+  .msg { padding:10px 12px; border-radius:10px; white-space:pre-wrap; word-wrap:break-word; max-width:90%; }
+  .user { align-self:flex-end; background:var(--acc); color:#fff; }
+  .assistant { align-self:flex-start; background:var(--card); border:1px solid var(--line); }
+  .meta { font-size:12px; color:var(--mut); align-self:flex-start; margin-top:-6px; }
+  form { display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); max-width:820px; width:100%; margin:0 auto; }
+  textarea { flex:1; resize:none; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
+  button { padding:0 16px; border-radius:8px; border:0; background:var(--acc); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  details { font-size:13px; color:var(--mut); }
+  details label { display:inline-flex; gap:4px; align-items:center; margin-right:12px; }
+  details input[type=number] { width:64px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Iridium-50m</h1>
+  <span id="status">Loading...</span>
+  <details>
+    <summary>Settings</summary>
+    <label><input type="checkbox" id="sample" checked> sample</label>
+    <label>temp <input type="number" id="temp" value="0.7" step="0.1" min="0.05"></label>
+    <label>top-p <input type="number" id="topp" value="0.9" step="0.05" min="0" max="1"></label>
+    <label>rep. penalty <input type="number" id="rep" value="1.15" step="0.05" min="1"></label>
+    <label>max tokens <input type="number" id="maxnew" value="120" min="1" max="512"></label>
+    <button type="button" id="clear">Clear chat</button>
+  </details>
+</header>
+<div id="bar"></div>
+<div id="log"></div>
+<form id="form">
+  <textarea id="input" rows="2" placeholder="Type a message (Enter to send, Shift+Enter for a new line)" disabled></textarea>
+  <button id="send" disabled>Send</button>
+</form>
+<!-- Pinned onnxruntime-web build with WebGPU + WASM backends. -->
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js" crossorigin="anonymous"></script>
+<script src="tokenizer.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

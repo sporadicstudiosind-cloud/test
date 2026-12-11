@@ -1,9 +1,9 @@
-"""The codec bank: input projections and output heads for every modality.
+﻿"""The codec bank: input projections and output heads for every modality.
 
 One embedding space, ``d_model`` wide. Text ids and action opcodes come in
 through embeddings; continuous modalities come in through a linear patch
 projection. Every token additionally carries a modality embedding, so the core
-always knows what kind of thing it is looking at — a field patch and an image
+always knows what kind of thing it is looking at â€” a field patch and an image
 patch of identical width are not interchangeable and the model should never
 have to infer which it received.
 
@@ -129,7 +129,7 @@ class CodecBank(nn.Module):
         text_mask = batch.modality == MODALITY_INDEX["text"]
         ctrl_mask = batch.modality == MODALITY_INDEX["control"]
         discrete_mask = text_mask | ctrl_mask
-        if bool(discrete_mask.any()):
+        if torch.compiler.is_exporting() or bool(discrete_mask.any()):
             ids = batch.discrete.clamp(0, self.cfg.vocab_size - 1)
             tokens = self.text_embedding(ids)
             if self.cfg.embed_scale:
@@ -147,7 +147,7 @@ class CodecBank(nn.Module):
                 cache[("ngram", "history")] = history
 
         act_mask = batch.modality == MODALITY_INDEX["action"]
-        if bool(act_mask.any()):
+        if not torch.compiler.is_exporting() and bool(act_mask.any()):
             ops = F.one_hot(
                 batch.discrete.clamp(0, self.cfg.action_ops - 1), self.cfg.action_ops
             ).to(h.dtype)
@@ -158,7 +158,7 @@ class CodecBank(nn.Module):
             if name not in self.encoders:
                 continue
             mask = batch.modality == MODALITY_INDEX[name]
-            if not bool(mask.any()):
+            if torch.compiler.is_exporting() or not bool(mask.any()):
                 continue
             values = batch.continuous.get(name)
             if values is None:
@@ -220,15 +220,15 @@ class CodecBank(nn.Module):
             ce_sum, z_sum = _text_loss_sums(self.text_head, h[text_mask],
                                             tgt["discrete"][text_mask], weight[text_mask])
             losses["text"] = ce_sum / text_mask.sum()
-            # Output z-loss (PaLM §"training instability"). Cross-entropy is
+            # Output z-loss (PaLM Â§"training instability"). Cross-entropy is
             # invariant to a constant added to every logit, so nothing in the
             # objective stops the whole logit vector from drifting away from
-            # zero — it is a free direction. Two things then go wrong, neither
+            # zero â€” it is a free direction. Two things then go wrong, neither
             # of which shows up as a bad loss:
             #
             #   * in bf16, whose mantissa is 8 bits, a logit vector centred on
             #     +30 has ~0.25 of absolute resolution, so the *differences*
-            #     between logits — the only part that carries information — are
+            #     between logits â€” the only part that carries information â€” are
             #     quantised into noise;
             #   * the softmax saturates, gradients through the head shrink, and
             #     the run stops improving in a way that looks like a data
@@ -246,7 +246,7 @@ class CodecBank(nn.Module):
             losses["text_z"] = zero
 
         act_mask = valid & (tgt["modality"] == MODALITY_INDEX["action"])
-        if bool(act_mask.any()):
+        if not torch.compiler.is_exporting() and bool(act_mask.any()):
             op_logits, scalar_pred = self.action_head(h)
             ce = F.cross_entropy(
                 op_logits.reshape(-1, op_logits.shape[-1]),

@@ -1,4 +1,4 @@
-"""Transformer primitives with SDPA by default and a manual reference backend.
+﻿"""Transformer primitives with SDPA by default and a manual reference backend.
 
 Masks stay broadcast over heads. Fully masked rows are zeroed explicitly.
 Optional parameter-free Q/K normalization precedes RoPE; positions remain the
@@ -31,14 +31,14 @@ def at_least_fp32(x: torch.Tensor) -> torch.Tensor:
     """Widen fp16/bf16 to fp32 for a reduction; leave fp32 and fp64 alone.
 
     Normalisers and softmaxes accumulate, and accumulating in half precision
-    loses the sum. The usual cure is ``x.float()`` — which is a *downcast*
+    loses the sum. The usual cure is ``x.float()`` â€” which is a *downcast*
     when the caller asked for fp64, and a silent one: the result still has
     dtype float64, carrying fp32 rounding inside it. That is worth naming
     precisely because of where it lands. This repo's cache-parity gate runs
     the model in fp64 and demands cached decoding match the uncached forward
     to 1e-13; a hardcoded ``.float()`` anywhere under it caps the achievable
     agreement at fp32 eps, so the gate passes only while both sides happen to
-    round identically, and fails the moment anything makes them differ —
+    round identically, and fails the moment anything makes them differ â€”
     which is what a fused attention kernel on one CI runner did, producing
     2**-22 and 2**-23 discrepancies in every parity test at once while the
     fp64 physics tests were unaffected.
@@ -163,7 +163,7 @@ class SwiGLU(nn.Module):
 #:
 #: The cost is exactness: a fused kernel's reduction order depends on sequence
 #: length, so a cached single-token step and a full forward pass no longer agree
-#: to the last bit — they agree to floating-point tolerance. ``"manual"`` is
+#: to the last bit â€” they agree to floating-point tolerance. ``"manual"`` is
 #: what the bit-exact parity gate runs under, and is why it is still here.
 _ATTENTION_BACKEND = os.environ.get("IRIDIUM_ATTENTION", "sdpa").lower()
 
@@ -233,8 +233,8 @@ def _attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor,
     ``softcap`` (Gemma 2's ``tanh(logits / c) * c`` before the softmax) always
     takes the manual path, on either backend setting. SDPA's fused kernels
     only ever combine an *additive* bias or a boolean ``-inf`` into the score
-    matrix — that is the entire vocabulary of ``attn_mask`` and ``is_causal``
-    — and there is no bias that turns ``x`` into ``c * tanh(x / c)``, because
+    matrix â€” that is the entire vocabulary of ``attn_mask`` and ``is_causal``
+    â€” and there is no bias that turns ``x`` into ``c * tanh(x / c)``, because
     that reshapes the whole score distribution rather than shifting it. So the
     mask is not what blocks SDPA here; the score transform is. Enabling
     softcapping deliberately trades the fused kernel's memory/speed win for
@@ -255,7 +255,7 @@ def _attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor,
         # Give a dead row one admissible key so the kernel produces a finite
         # number, then zero the row afterwards. Masking it back out is what
         # keeps this identical to the manual path rather than merely close.
-        safe = mask.masked_fill(dead.expand_as(mask) & _first_column(mask), True)
+        safe = mask | (dead.expand_as(mask) & _first_column(mask))
         if q.is_cuda:
             _report_cuda_kernel(q, k, v, safe, n_rep)
         # On CUDA the GQA flag is avoided whenever a mask is given (always,
@@ -588,9 +588,9 @@ def causal_keep(t_q: int, t_k: int, device=None) -> torch.Tensor:
 def sliding_window_keep(t_q: int, t_k: int, window: int, device=None) -> torch.Tensor:
     """``[1, 1, t_q, t_k]`` boolean: query ``i`` sees key ``j`` iff ``i - j < window``.
 
-    Same index convention as :func:`causal_keep` — ``t_k - t_q`` offsets the
+    Same index convention as :func:`causal_keep` â€” ``t_k - t_q`` offsets the
     query row so this is correct against a KV cache, not just a fresh
-    sequence — because it is meant to be AND-ed with a causal mask the caller
+    sequence â€” because it is meant to be AND-ed with a causal mask the caller
     already built the same way, never used standalone. A window is a *cost*
     property (Mistral's uniform local attention, Gemma 3's 5-local:1-global
     interleave), not a correctness one, so this never decides on its own

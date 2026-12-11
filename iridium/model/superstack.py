@@ -360,6 +360,32 @@ class SuperstackBank(nn.Module):
     #: Drop rows with no routed tokens before a stack runs (exact; see forward).
     compact_rows: bool = True
 
+    #: Export-only: run every stack over the whole stream with keys masked to
+    #: its routed tokens instead of gathering them. Exact for attention-only
+    #: stacks (no spectral/grids, no cache); no data-dependent shapes, so ONNX
+    #: exporters can trace it. Costs n_stacks x the compute.
+    dense_export: bool = False
+
+    def _dense_forward(self, hidden, positions, decision, core_states, core_positions, out, stats):
+        b, t, _ = hidden.shape
+        for s, stack in enumerate(self.stacks):
+            hit = (decision.stack_index == s)
+            member = hit.any(dim=-1)
+            if getattr(decision, "valid", None) is not None:
+                member = member & decision.valid
+            gate = (decision.stack_weight * hit.to(decision.stack_weight.dtype)).sum(-1)
+            x = hidden if self.entry is None else self.entry(hidden)
+            packed = PackedBatch(hidden=x, positions=positions, valid=member,
+                                 batch_index=None, token_index=None, slot_index=None,
+                                 weight=gate, slot_of=None, member=member)
+            result = stack(packed, decision.focus, core_states, core_positions, (), None, (s,))
+            y = result.hidden if self.exit is None else self.exit(result.hidden)
+            out = out + y * (gate * member.to(gate.dtype)).unsqueeze(-1).to(y.dtype)
+        stats["grid_intact"] = 0
+        stats["grid_total"] = 0
+        stats["grid_intact_fraction"] = 1.0
+        return out, stats
+
     def __init__(self, cfg: IridiumConfig, rope: RotaryEmbedding) -> None:
         super().__init__()
         self.cfg = cfg
@@ -407,6 +433,10 @@ class SuperstackBank(nn.Module):
         )
         n_active_stacks = 0
         bridge_by_device = {}
+
+        if self.dense_export:
+            return self._dense_forward(hidden, positions, decision, core_states,
+                                       core_positions, out, stats)
 
         for s, stack in enumerate(self.stacks):
             member = (decision.stack_index == s).any(dim=-1)      # [B, T]

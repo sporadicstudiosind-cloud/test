@@ -1,0 +1,1 @@
+{"text_offset":16,"bos":1,"user":7,"assistant":8,"system":9,"stop_ids":[2,7,9],"max_seq_len":1024,"n_loops":1,"default_file":"iridium.onnx"}

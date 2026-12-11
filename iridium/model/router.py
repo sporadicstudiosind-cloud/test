@@ -1,4 +1,4 @@
-"""Macro-router, focus head and ponder controller.
+﻿"""Macro-router, focus head and ponder controller.
 
 What this decides, per token, from the control core's mid-stack state:
 
@@ -9,9 +9,9 @@ What this decides, per token, from the control core's mid-stack state:
 Three corrections to the source plan are implemented here, and each one is a
 property a test can fail on.
 
-**C-1 · The focus statistic must be causal.**
-The plan computed focus from ``h_norm.mean(dim=1)`` — a mean over the whole
-chunk — and then used that scalar to set the execution depth. During teacher
+**C-1 Â· The focus statistic must be causal.**
+The plan computed focus from ``h_norm.mean(dim=1)`` â€” a mean over the whole
+chunk â€” and then used that scalar to set the execution depth. During teacher
 forcing that mean contains future tokens, so the depth chosen for token ``t``
 depends on tokens ``t+1..T`` which do not exist at sampling time. The model
 would learn a policy it cannot execute, and training-time and serving-time
@@ -20,7 +20,7 @@ state, optionally blended with a *prefix* (cumulative) mean, which is causal by
 construction. ``test_router.py::test_focus_is_causal`` perturbs the future and
 asserts the decision is unchanged.
 
-**C-2 · Top-k *over experts* is causal; top-k *over the sequence* is not.**
+**C-2 Â· Top-k *over experts* is causal; top-k *over the sequence* is not.**
 This router selects k of N stacks for each token independently, so it has no
 cross-token dependence. It deliberately does **not** implement capacity-based
 token dropping by default: a capacity cutoff ranks tokens against each other
@@ -28,7 +28,7 @@ within a chunk and reintroduces exactly the non-causality that Mixture-of-Depths
 (Raposo et al. 2024) has to patch with an auxiliary predictor. If capacity is
 enabled (``capacity_factor > 0``), ``forward`` raises ``NotImplementedError``.
 
-**C-3 · Load balancing needs the coefficient and all k choices.**
+**C-3 Â· Load balancing needs the coefficient and all k choices.**
 The Switch Transformer objective is ``alpha * N * sum_i f_i * P_i`` with ``f_i``
 the *dispatch* fraction. The plan dropped ``alpha`` and computed ``f_i`` from
 the top-1 choice only while dispatching top-2, so the loss was blind to half of
@@ -114,7 +114,7 @@ class MacroRouter(nn.Module):
         The running sum has to live in the cache. Recomputing a cumulative mean
         from the current chunk alone restarts the statistic at every chunk
         boundary, so a token decoded one-at-a-time sees a different focus
-        summary than the same token under teacher forcing — a parity failure
+        summary than the same token under teacher forcing â€” a parity failure
         that is invisible in any single-chunk test and that this method exists
         to prevent.
         """
@@ -210,13 +210,13 @@ class MacroRouter(nn.Module):
         """``alpha * N * sum_i f_i * P_i`` (Fedus et al. 2021, eq. 4).
 
         ``f_i`` counts *every* dispatch, not only the top-1 choice, and is
-        normalized so that ``sum_i f_i == 1`` — otherwise the minimum of the
+        normalized so that ``sum_i f_i == 1`` â€” otherwise the minimum of the
         objective moves with ``k`` and the coefficient stops meaning anything.
 
         What this term actually penalises is the *correlation* between dispatch
         frequency and router probability, not unevenness as such. When ``P`` is
         uniform the value is exactly ``alpha`` whatever ``f`` does, because
-        ``sum_i f_i P_i = (1/N) sum_i f_i``. That is the intended behaviour —
+        ``sum_i f_i P_i = (1/N) sum_i f_i``. That is the intended behaviour â€”
         ``f`` comes from a ``topk`` and carries no gradient, so the only thing
         the optimizer can move is ``P``, and the term should bite exactly when
         the router is both confident and concentrated.
@@ -243,7 +243,7 @@ def pool_over_spans(logits: torch.Tensor, span_id: torch.Tensor) -> torch.Tensor
     has a fragment, which it cannot use. Pooling over the span keeps it whole.
 
     This reads positions later than the token being routed, so it is only
-    applied to spans the batcher marked ``observed`` — see the guard in
+    applied to spans the batcher marked ``observed`` â€” see the guard in
     ``codecs/spans.py``. ``test_router.py::test_span_pooling_requires_observed``
     holds that line.
     """
@@ -275,9 +275,15 @@ def stopping_distribution(halt_prob: torch.Tensor, dim: int = -1) -> torch.Tenso
     work = halt_prob if halt_prob.dtype == torch.float64 else halt_prob.float()
     lam = work.movedim(dim, -1).clamp(0.0, 1.0)
     keep = (1.0 - lam).clamp_min(0.0)
-    cum = torch.cumprod(
-        torch.cat([torch.ones_like(keep[..., :1]), keep[..., :-1]], dim=-1), dim=-1, dtype=lam.dtype
-    )
+    shifted = torch.cat([torch.ones_like(keep[..., :1]), keep[..., :-1]], dim=-1)
+    if torch.compiler.is_exporting():
+        # ONNX has no cumprod; the step count is tiny, so unroll it (exact).
+        parts = [shifted[..., :1]]
+        for i in range(1, shifted.shape[-1]):
+            parts.append(parts[-1] * shifted[..., i:i + 1])
+        cum = torch.cat(parts, dim=-1)
+    else:
+        cum = torch.cumprod(shifted, dim=-1, dtype=lam.dtype)
     p = lam * cum
     last = cum[..., -1:] * keep[..., -1:]
     p = torch.cat([p[..., :-1], p[..., -1:] + last], dim=-1)
