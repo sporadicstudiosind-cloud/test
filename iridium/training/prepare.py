@@ -48,9 +48,24 @@ def default_workers() -> int:
     return max(1, min(4, os.cpu_count() or 1))
 
 
+def checkpoint_tokenizer(path: str | Path):
+    """The tokenizer recorded in a checkpoint's manifest (inference or training)."""
+    import torch
+    from .tokenizer_bridge import tokenizer_from_manifest
+    try:
+        blob = torch.load(path, map_location="cpu", weights_only=True)
+    except Exception:
+        # Training checkpoints hold optimizer pickles; only load your own.
+        blob = torch.load(path, map_location="cpu", weights_only=False)
+    manifest = blob.get("manifest") or {}
+    if "tokenizer" not in manifest:
+        raise ValueError(f"{path} records no tokenizer; cannot guarantee the same vocabulary")
+    return tokenizer_from_manifest(manifest)
+
+
 def prepare(preset: Preset, out: str | Path = "data", *, tokens: Optional[int] = None,
             seed: int = 0, max_data: bool = False, split: str = "train",
-            workers: Optional[int] = None) -> Path:
+            workers: Optional[int] = None, tokenizer_from: Optional[str | Path] = None) -> Path:
     """Write every family's shards.
 
     Families are independent (each streams its own sources and writes its own
@@ -68,8 +83,14 @@ def prepare(preset: Preset, out: str | Path = "data", *, tokens: Optional[int] =
 
     cfg = preset.config
     out_dir = Path(out) / preset.name
-    extra = {"sources": preset.tokenizer_sources} if preset.tokenizer_sources else {}
-    tokenizer = tokenizer_for_config(cfg, **extra)
+    if tokenizer_from is not None:
+        # Continued training (e.g. a long-context stage) must read the exact
+        # vocabulary the checkpoint was trained with; retraining one from a
+        # streamed sample is not guaranteed to reproduce it.
+        tokenizer = checkpoint_tokenizer(tokenizer_from)
+    else:
+        extra = {"sources": preset.tokenizer_sources} if preset.tokenizer_sources else {}
+        tokenizer = tokenizer_for_config(cfg, **extra)
     manifest = tokenizer_manifest(tokenizer, cfg)
     if manifest.get("fell_back"):
         raise RuntimeError("the preset's subword tokenizer could not be trained (no network "

@@ -306,6 +306,44 @@ def _iridium_50m_next(base: Preset) -> Preset:
               "sweep it (docs/iridium-50m.md).")
 
 
+#: Long-context stages: mostly long prose cut into full-length windows (books
+#: are the one source here whose documents routinely exceed 16k tokens), plus
+#: a slice of the short subject mix packed into the same rows so short-context
+#: skills keep being trained.
+_LONG_TEXT_MIX = {"gutenberg": 0.45, "wikipedia": 0.25, "fineweb_edu": 0.20,
+                  "cosmopedia_textbooks": 0.10}
+_LONG_MIX = {"text_lm": 0.70, "chat_general": 0.07, "agent_episode": 0.06,
+             "code_qa": 0.05, "math_qa": 0.05, "science_qa": 0.04, "writing_qa": 0.03}
+
+
+def _iridium_50m_long(next_preset: Preset, window: int, steps: int, micro: int) -> Preset:
+    """iridium-50m-next with YaRN, fine-tuned at ``window`` tokens.
+
+    Start it from a trained checkpoint with ``--init`` (ideally the exported
+    EMA weights): ``rope_original_max_position`` stays at the pretraining
+    window, 1,024, whichever stage this is, because YaRN's factor is measured
+    from the length the RoPE frequencies were *trained* at. For the 16k stage,
+    init from the 4k stage's export. The tokenizer is taken from the init
+    checkpoint, so these presets prepare their own data under their own name.
+    """
+    base_window = next_preset.window
+    cfg = replace(next_preset.config, max_seq_len=window,
+                  rope_yarn_factor=window / base_window,
+                  rope_original_max_position=base_window)
+    batch = max(1, (next_preset.batch_size * base_window) // window)   # same tokens/step
+    return replace(
+        next_preset, name=f"iridium-50m-next-long{window // 1024}k", config=cfg,
+        mixture=dict(_LONG_MIX), anneal_mixture=None, text_mix=dict(_LONG_TEXT_MIX),
+        steps=steps, batch_size=batch, window=window, lr=3e-4, micro_batch=micro,
+        rounds=max(4, steps // 250), data_from=None,
+        prepare_tokens=steps * batch * window, status="verified in theory",
+        goal=f"iridium-50m-next extended to {window:,} tokens with YaRN.",
+        notes=f"Fine-tune with --init; ~{steps * batch * window / 1e6:.0f}M tokens at a "
+              f"tenth of the pretraining peak LR. Untested on hardware: check the logged "
+              f"peak memory at micro-batch {micro}, and gate the stage on "
+              f"`iridium longctx` plus unchanged short-context scores.")
+
+
 def _iridium_50m_controls(routed: Preset) -> dict[str, Preset]:
     """Two controls that say whether the subject stacks earn their parameters.
 
@@ -358,6 +396,8 @@ def _presets() -> dict[str, Preset]:
     out["iridium-50m"] = _iridium_50m(chat34)
     out["iridium-50m-next"] = _iridium_50m_next(out["iridium-50m"])
     out.update(_iridium_50m_controls(out["iridium-50m-next"]))
+    out["iridium-50m-next-long4k"] = _iridium_50m_long(out["iridium-50m-next"], 4096, 2000, 4)
+    out["iridium-50m-next-long16k"] = _iridium_50m_long(out["iridium-50m-next"], 16384, 1500, 1)
 
     chat100 = replace(_with_vocab(n100, 16_384), name="iridium-1-chat-100m", max_seq_len=2048)
     out["chat-100m"] = Preset(

@@ -680,6 +680,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=None,
                    help="families written in parallel (default: cores, at most 4)")
     p.add_argument("--plan", action="store_true", help="print item counts and exit")
+    p.add_argument("--tokenizer-from", default=None, metavar="CKPT",
+                   help="reuse this checkpoint's tokenizer (continued training, e.g. long context)")
     _budget_args(p)
     p.set_defaults(func=cmd_data)
 
@@ -757,7 +759,7 @@ def cmd_data(args) -> int:
             print(f"{family:<8} {n:>12,} items of up to {preset.window} tokens")
         return 0
     out = prepare(preset, args.out, seed=args.seed, max_data=args.max_data,
-                  workers=args.workers)
+                  workers=args.workers, tokenizer_from=args.tokenizer_from)
     print(f"shards written to {out}")
     return 0
 

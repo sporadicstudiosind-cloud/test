@@ -152,7 +152,8 @@ def train_preset(preset: Preset, *, steps: Optional[int] = None, rounds: Optiona
             if world > 1:
                 raise RuntimeError("prepare the data first (`iridium data prepare`); "
                                    "parallel ranks must not all write the same shards")
-            prepare(source, data, seed=seed)
+            prepare(source, data, seed=seed,
+                    tokenizer_from=init if source is preset and init else None)
 
     shard_dir = None
     if data:
@@ -166,10 +167,21 @@ def train_preset(preset: Preset, *, steps: Optional[int] = None, rounds: Optiona
             raise ValueError(f"{shard_dir} was prepared for {prepared['preset']}, not {owner}")
         first = next(iter(prepared["families"].values()))
         tokenizer = tokenizer_from_manifest(first["tokenizer"])
+    elif init:
+        from .prepare import checkpoint_tokenizer
+        tokenizer = checkpoint_tokenizer(init)
     else:
         extra = {"sources": preset.tokenizer_sources} if preset.tokenizer_sources else {}
         tokenizer = tokenizer_for_config(cfg, **extra)
     manifest = tokenizer_manifest(tokenizer, cfg)
+    if init:
+        # Fine-tuning on data tokenized with another vocabulary trains the
+        # model on fluent-looking nonsense; refuse instead of guessing.
+        from .prepare import checkpoint_tokenizer
+        expected = tokenizer_manifest(checkpoint_tokenizer(init), cfg)
+        if expected.get("state") != manifest.get("state"):
+            raise ValueError(f"the data's tokenizer differs from {init}'s; re-prepare with "
+                             f"`iridium data prepare --tokenizer-from {init}`")
     print("tokenizer:", {k: v for k, v in manifest.items() if k != "state"})
     if manifest.get("fell_back"):
         raise RuntimeError(
