@@ -7,7 +7,7 @@
   const $ = id => document.getElementById(id);
   const status = (t) => { $("status").textContent = t; };
   const params = new URLSearchParams(location.search);
-  const base = (params.get("model") || "model/").replace(/\/?$/, "/");
+  const base = "model/";
 
   async function fetchCached(url, onProgress) {
     let cache = null;
@@ -34,7 +34,7 @@
   try {
     cfg = await (await fetch(base + "config.json")).json();
     tok = new ByteBPE(await (await fetch(base + "tokenizer.json")).json());
-    const file = params.get("file") || cfg.default_file || "iridium.onnx";
+    const file = "iridium.onnx"; // the page only ever downloads this one model file
     const bytes = await fetchCached(base + file, (g, t) => {
       status(`Downloading ${file}: ${(g / 1e6).toFixed(0)}${t ? " / " + (t / 1e6).toFixed(0) : ""} MB`);
       if (t) $("bar").style.width = (100 * g / t).toFixed(1) + "%";
